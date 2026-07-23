@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jean Finance — Carte IGN des banquiers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{
+    --parchment:#F4EEDD;
+    --parchment-dark:#E7DBB8;
+    --parchment-line:#D8C79C;
+    --navy:#1C2B45;
+    --navy-deep:#111A2C;
+    --gold:#B8912E;
+    --gold-light:#E6C868;
+    --terracotta:#A5533E;
+    --ink:#2A2318;
+    --muted:#7A7157;
+    --white:#FBF8EF;
+    --shadow: 0 8px 24px rgba(17,26,44,0.18);
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family:'Inter',sans-serif;
+    color:var(--ink);
+    background:
+      radial-gradient(circle at 1px 1px, rgba(184,145,46,0.10) 1px, transparent 0) 0 0/22px 22px,
+      var(--parchment);
+    min-height:100vh;
+  }
+  .app{max-width:1450px;margin:0 auto;padding:28px 28px 60px;}
+
+  header.top{
+    display:flex;justify-content:space-between;align-items:flex-end;
+    border-bottom:2px solid var(--gold);
+    padding-bottom:16px;margin-bottom:24px;flex-wrap:wrap;gap:16px;
+  }
+  header.top .title-block h1{
+    font-family:'Playfair Display',serif;font-weight:800;font-size:32px;margin:0 0 4px;
+    color:var(--navy-deep);letter-spacing:0.3px;
+  }
+  header.top .title-block p{
+    margin:0;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);font-weight:600;
+  }
+  .search-box{
+    display:flex;align-items:center;gap:8px;background:var(--white);
+    border:1.5px solid var(--parchment-line);border-radius:999px;padding:9px 16px;
+    min-width:280px;box-shadow:var(--shadow);
+  }
+  .search-box input{border:none;outline:none;background:transparent;font-family:'Inter';font-size:14px;color:var(--ink);flex:1;}
+
+  .layout{display:grid;grid-template-columns:1.8fr 1fr;gap:24px;align-items:start;}
+  @media (max-width:980px){.layout{grid-template-columns:1fr;}}
+
+  .map-card{
+    background:var(--white);border:1.5px solid var(--parchment-line);border-radius:14px;
+    box-shadow:var(--shadow);padding:10px;position:relative;
+  }
+  .map-card .frame-label{
+    position:absolute;top:20px;left:26px;z-index:500;
+    font-family:'Playfair Display',serif;font-style:italic;font-weight:600;font-size:14px;color:var(--navy);
+    background:rgba(251,248,239,0.88);padding:3px 10px;border-radius:999px;border:1px solid var(--parchment-line);
+  }
+  #map{width:100%;height:680px;border-radius:10px;}
+  #map.placing{cursor:crosshair;}
+  .placement-banner{
+    position:absolute;top:20px;left:50%;transform:translateX(-50%);z-index:600;
+    background:var(--navy-deep);color:var(--white);padding:9px 18px;border-radius:999px;
+    font-size:13px;font-weight:600;box-shadow:var(--shadow);display:none;white-space:nowrap;
+  }
+  .placement-banner.show{display:block;}
+  .mini-modal-overlay{position:fixed;inset:0;background:rgba(17,26,44,0.5);display:none;z-index:1070;align-items:center;justify-content:center;}
+  .mini-modal-overlay.open{display:flex;}
+  .mini-modal{background:var(--parchment);border:2px solid var(--gold);border-radius:14px;padding:24px;width:340px;max-width:90vw;box-shadow:var(--shadow);}
+  .mini-modal h3{font-family:'Playfair Display',serif;margin:0 0 14px;color:var(--navy-deep);font-size:19px;}
+  .mini-modal .hint{font-size:12px;color:var(--muted);margin:4px 0 16px;}
+
+  .leaflet-container{font-family:'Inter',sans-serif;background:var(--parchment-dark);}
+  .map-pin{
+    width:20px;height:20px;border-radius:50%;box-shadow:0 2px 5px rgba(17,26,44,0.45);
+    display:flex;align-items:center;justify-content:center;
+    border:2.5px solid var(--navy);background:var(--parchment-dark);
+    transition:transform .12s ease;
+  }
+  .map-pin:hover{transform:scale(1.25);}
+  .map-pin.actif{background:var(--navy);border-color:var(--gold);width:24px;height:24px;}
+  .map-pin.prospect{background:var(--gold);border-color:var(--navy);}
+  .map-pin.strategique{background:var(--parchment);border:2.5px dashed var(--terracotta);}
+  .map-pin.libre{background:var(--parchment-dark);border-color:var(--navy);width:15px;height:15px;opacity:0.75;}
+  .pin-tooltip{
+    background:var(--white) !important;border:1px solid var(--parchment-line) !important;
+    color:var(--ink) !important;font-family:'Inter';font-size:11.5px;font-weight:600;
+    box-shadow:var(--shadow) !important;padding:2px 7px !important;border-radius:5px !important;
+  }
+  .pin-tooltip::before{border-right-color:var(--parchment-line) !important;}
+
+  .sidebar{display:flex;flex-direction:column;gap:18px;}
+  .stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .stat-card{
+    background:var(--white);border:1.5px solid var(--parchment-line);border-left:5px solid var(--navy);
+    border-radius:10px;padding:12px 14px;box-shadow:var(--shadow);
+  }
+  .stat-card .num{font-family:'Playfair Display',serif;font-size:26px;font-weight:800;color:var(--navy-deep);line-height:1;}
+  .stat-card .lbl{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:600;margin-top:4px;}
+  .stat-card.actif{border-left-color:var(--navy);}
+  .stat-card.prospect{border-left-color:var(--gold);}
+  .stat-card.strategique{border-left-color:var(--terracotta);}
+  .stat-card.libre{border-left-color:var(--parchment-line);}
+
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;}
+  .btn{
+    display:inline-flex;align-items:center;gap:6px;font-family:'Inter';font-size:12.5px;font-weight:600;
+    background:var(--white);color:var(--navy);border:1.5px solid var(--gold);border-radius:999px;
+    padding:8px 14px;cursor:pointer;transition:all .15s ease;
+  }
+  .btn:hover{background:var(--gold);color:var(--white);}
+  .btn.danger{border-color:var(--terracotta);color:var(--terracotta);}
+  .btn.danger:hover{background:var(--terracotta);color:var(--white);}
+  .btn svg{width:14px;height:14px;}
+  input[type=file]{display:none;}
+
+  .list-card{
+    background:var(--white);border:1.5px solid var(--parchment-line);border-radius:14px;
+    box-shadow:var(--shadow);overflow:hidden;
+  }
+  .list-card h3{
+    font-family:'Playfair Display',serif;font-size:15px;font-weight:700;margin:0;
+    padding:14px 16px;border-bottom:1.5px solid var(--parchment-line);color:var(--navy-deep);
+  }
+  .city-list{max-height:420px;overflow-y:auto;}
+  .city-row{
+    display:flex;align-items:center;gap:10px;padding:10px 16px;
+    border-bottom:1px solid var(--parchment-dark);cursor:pointer;transition:background .12s ease;
+  }
+  .city-row:last-child{border-bottom:none;}
+  .city-row:hover{background:var(--parchment);}
+  .dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+  .dot.actif{background:var(--navy);box-shadow:0 0 0 2px var(--gold-light) inset;}
+  .dot.prospect{background:var(--gold);}
+  .dot.strategique{background:var(--white);border:2px dashed var(--terracotta);}
+  .dot.libre{background:var(--parchment-dark);border:1.5px solid var(--navy);}
+  .city-row .names{flex:1;min-width:0;}
+  .city-row .cname{font-weight:600;font-size:13.5px;color:var(--ink);}
+  .city-row .mname{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .chev{color:var(--gold);font-size:16px;}
+
+  .overlay{position:fixed;inset:0;background:rgba(17,26,44,0.45);display:none;z-index:1040;}
+  .overlay.open{display:block;}
+  .drawer{
+    position:fixed;top:0;right:-420px;width:400px;max-width:92vw;height:100%;
+    background:var(--parchment);border-left:3px solid var(--gold);
+    box-shadow:-10px 0 30px rgba(17,26,44,0.3);z-index:1050;transition:right .25s ease;overflow-y:auto;
+  }
+  .drawer.open{right:0;}
+  .drawer-head{background:var(--navy-deep);color:var(--white);padding:22px 22px 18px;position:relative;}
+  .drawer-head h2{font-family:'Playfair Display',serif;font-size:23px;margin:0 0 4px;font-weight:700;}
+  .drawer-head p{margin:0;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--gold-light);}
+  .close-btn{position:absolute;top:18px;right:18px;background:none;border:none;color:var(--white);font-size:22px;cursor:pointer;line-height:1;opacity:0.8;}
+  .close-btn:hover{opacity:1;}
+  .drawer-body{padding:22px;}
+  .field{margin-bottom:16px;}
+  .field label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:1px;font-weight:700;color:var(--muted);margin-bottom:5px;}
+  .field input, .field select, .field textarea{
+    width:100%;font-family:'Inter';font-size:14px;color:var(--ink);border:1.5px solid var(--parchment-line);
+    border-radius:8px;padding:9px 11px;background:var(--white);outline:none;
+  }
+  .field input:focus, .field textarea:focus{border-color:var(--gold);}
+  .field textarea{min-height:80px;resize:vertical;font-family:'Inter';}
+  .status-options{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .status-pill{
+    border:1.5px solid var(--parchment-line);border-radius:8px;padding:8px 10px;font-size:12.5px;
+    font-weight:600;cursor:pointer;text-align:center;display:flex;align-items:center;gap:6px;justify-content:center;
+  }
+  .status-pill input{display:none;}
+  .status-pill.sel-actif{border-color:var(--navy);}
+  .status-pill.sel-prospect{border-color:var(--gold);}
+  .status-pill.sel-strategique{border-color:var(--terracotta);}
+  .status-pill.sel-libre{border-color:var(--muted);}
+  .status-pill.active{background:var(--navy-deep);color:var(--white);}
+  .drawer-actions{display:flex;gap:10px;margin-top:6px;}
+  .drawer-actions .btn{flex:1;justify-content:center;}
+  .save-btn{background:var(--navy-deep);color:var(--white);border-color:var(--navy-deep);}
+  .save-btn:hover{background:var(--gold);border-color:var(--gold);color:var(--navy-deep);}
+
+  .toast{
+    position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);
+    background:var(--navy-deep);color:var(--white);padding:11px 20px;border-radius:999px;
+    font-size:13px;font-weight:600;box-shadow:var(--shadow);opacity:0;pointer-events:none;
+    transition:all .25s ease;z-index:1060;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+  @media print{ .toolbar, .search-box, .overlay, .drawer, .leaflet-control{display:none !important;} body{background:white;} }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="title-block">
+      <h1>Carte des banquiers</h1>
+      <p>Jean Finance · Réseau bancaire — Ille-et-Vilaine · fond de carte IGN</p>
+    </div>
+    <div class="search-box">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7A7157" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="searchInput" type="text" placeholder="Rechercher une ville ou un banquier…">
+    </div>
+  </header>
+
+  <div class="layout">
+    <div class="map-card">
+      <span class="frame-label">Plan IGN · zoom &amp; déplacement à la souris</span>
+      <span class="placement-banner" id="placementBanner"></span>
+      <div id="map"></div>
+    </div>
+
+    <div class="sidebar">
+      <div class="stats-grid" id="statsGrid"></div>
+
+      <div class="toolbar">
+        <button class="btn save-btn" id="btnAddCity">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Ajouter une ville
+        </button>
+        <button class="btn" id="btnExportJson">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          JSON
+        </button>
+        <button class="btn" id="btnExportCsv">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Excel (CSV)
+        </button>
+        <button class="btn" id="btnImport">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Importer
+        </button>
+        <input type="file" id="fileInput" accept="application/json">
+        <button class="btn" id="btnPrint">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          Imprimer
+        </button>
+        <button class="btn danger" id="btnReset">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+          Réinitialiser
+        </button>
+      </div>
+
+      <div class="list-card">
+        <h3>Villes du secteur</h3>
+        <div class="city-list" id="cityList"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<div class="drawer" id="drawer">
+  <div class="drawer-head">
+    <button class="close-btn" id="closeDrawer">×</button>
+    <h2 id="drawerCityName">Ville</h2>
+    <p>Fiche mandataire</p>
+  </div>
+  <div class="drawer-body">
+    <div class="field">
+      <label>Statut</label>
+      <div class="status-options" id="statusOptions">
+        <label class="status-pill sel-actif" data-status="actif"><input type="radio" name="status" value="actif">Actif</label>
+        <label class="status-pill sel-prospect" data-status="prospect"><input type="radio" name="status" value="prospect">En cours</label>
+        <label class="status-pill sel-strategique" data-status="strategique"><input type="radio" name="status" value="strategique">Stratégique</label>
+        <label class="status-pill sel-libre" data-status="libre"><input type="radio" name="status" value="libre">Sans contact</label>
+      </div>
+    </div>
+    <div class="field"><label>Nom du banquier</label><input type="text" id="fMandataire" placeholder="Ex. Jean Dupont"></div>
+    <div class="field"><label>Téléphone</label><input type="text" id="fTelephone" placeholder="06 xx xx xx xx"></div>
+    <div class="field"><label>Email</label><input type="email" id="fEmail" placeholder="nom@exemple.fr"></div>
+    <div class="field"><label>Banque / agence</label><input type="text" id="fReseau" placeholder="Ex. Crédit Agricole, BNP Paribas, Société Générale…"></div>
+    <div class="field"><label>Dernier contact</label><input type="date" id="fContact"></div>
+    <div class="field"><label>Commentaires</label><textarea id="fComment" placeholder="Notes, spécialité, historique…"></textarea></div>
+    <div class="drawer-actions">
+      <button class="btn danger" id="btnDeleteCity">Effacer la fiche</button>
+      <button class="btn save-btn" id="btnSaveCity">Enregistrer</button>
+    </div>
+    <button class="btn danger" id="btnRemoveCity" style="display:none;width:100%;justify-content:center;margin-top:10px;">Supprimer cette ville de la carte</button>
+  </div>
+</div>
+
+<div class="mini-modal-overlay" id="addCityOverlay">
+  <div class="mini-modal">
+    <h3>Nouvelle ville</h3>
+    <div class="field"><label>Nom de la ville</label><input type="text" id="newCityName" placeholder="Ex. Pléchâtel"></div>
+    <p class="hint">Cliquez sur « Continuer », puis cliquez sur la carte à l'endroit exact où placer le repère.</p>
+    <div class="drawer-actions">
+      <button class="btn" id="cancelAddCity">Annuler</button>
+      <button class="btn save-btn" id="confirmAddCity">Continuer</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast">Enregistré ✓</div>
+
+<script>
+const STORAGE_KEY = 'banquiers-data-ign';
+
+const CITIES = [
+  {id:'saint-malo', name:'Saint-Malo', lat:48.649, lng:-2.026},
+  {id:'dinard', name:'Dinard', lat:48.638, lng:-2.054},
+  {id:'dol-de-bretagne', name:'Dol-de-Bretagne', lat:48.549, lng:-1.750},
+  {id:'combourg', name:'Combourg', lat:48.412, lng:-1.752},
+  {id:'antrain', name:'Antrain', lat:48.462, lng:-1.487},
+  {id:'tinteniac', name:'Tinténiac', lat:48.332, lng:-1.837},
+  {id:'fougeres', name:'Fougères', lat:48.352, lng:-1.199},
+  {id:'liffre', name:'Liffré', lat:48.213, lng:-1.505},
+  {id:'saint-aubin-du-cormier', name:'Saint-Aubin-du-Cormier', lat:48.251, lng:-1.404},
+  {id:'betton', name:'Betton', lat:48.201, lng:-1.643},
+  {id:'montfort-sur-meu', name:'Montfort-sur-Meu', lat:48.135, lng:-1.950},
+  {id:'pace', name:'Pacé', lat:48.150, lng:-1.755},
+  {id:'rennes', name:'Rennes', lat:48.117, lng:-1.677},
+  {id:'cesson-sevigne', name:'Cesson-Sévigné', lat:48.129, lng:-1.617},
+  {id:'chateaubourg', name:'Châteaubourg', lat:48.108, lng:-1.412},
+  {id:'vitre', name:'Vitré', lat:48.124, lng:-1.209},
+  {id:'le-rheu', name:'Le Rheu', lat:48.096, lng:-1.766},
+  {id:'mordelles', name:'Mordelles', lat:48.088, lng:-1.826},
+  {id:'chateaugiron', name:'Châteaugiron', lat:48.049, lng:-1.494},
+  {id:'bruz', name:'Bruz', lat:48.036, lng:-1.744},
+  {id:'guichen', name:'Guichen', lat:47.976, lng:-1.808},
+  {id:'janze', name:'Janzé', lat:47.965, lng:-1.502},
+  {id:'bain-de-bretagne', name:'Bain-de-Bretagne', lat:47.833, lng:-1.687},
+  {id:'la-guerche-de-bretagne', name:'La Guerche-de-Bretagne', lat:47.925, lng:-1.234},
+  {id:'retiers', name:'Retiers', lat:47.885, lng:-1.389},
+  {id:'redon', name:'Redon', lat:47.650, lng:-2.084},
+];
+
+const STATUS_META = {
+  actif:{label:'Partenaire actif', short:'Actif'},
+  prospect:{label:'Contact en cours', short:'En cours'},
+  strategique:{label:'Agence stratégique', short:'Stratégique'},
+  libre:{label:'Sans contact', short:'Sans contact'},
+};
+
+const CUSTOM_KEY = 'custom-cities-banquiers-ign';
+
+let data = {};
+let customCities = [];
+let currentCityId = null;
+let markers = {};
+let map;
+let pendingCityName = null;
+
+function defaultRecord(){
+  return {status:'libre', mandataire:'', telephone:'', email:'', reseau:'', dernierContact:'', commentaire:''};
+}
+
+function allCities(){ return CITIES.concat(customCities); }
+
+function slugify(str){
+  return str.toString().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z0-9]+/g,'-').replace(/(^-+|-+$)/g,'') || 'ville';
+}
+
+function loadCustomCities(){
+  try{
+    const raw = localStorage.getItem(CUSTOM_KEY);
+    if(raw) customCities = JSON.parse(raw);
+  }catch(e){ customCities = []; }
+}
+function saveCustomCities(){
+  try{ localStorage.setItem(CUSTOM_KEY, JSON.stringify(customCities)); }
+  catch(e){ console.error('Erreur de sauvegarde des villes ajoutées', e); }
+}
+
+function initMap(){
+  map = L.map('map', {zoomControl:true}).setView([48.13, -1.68], 10);
+
+  const ignPlan = L.tileLayer('https://data.geopf.fr/wmts?LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGN&EXCEPTIONS=text/xml&FORMAT=image/png&SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', {
+    attribution:'&copy; IGN-F/Géoportail', tileSize:256, maxZoom:18
+  }).addTo(map);
+
+  const ignSat = L.tileLayer('https://data.geopf.fr/wmts?LAYER=ORTHOIMAGERY.ORTHOPHOTOS&EXCEPTIONS=text/xml&FORMAT=image/jpeg&SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', {
+    attribution:'&copy; IGN-F/Géoportail', tileSize:256, maxZoom:19
+  });
+
+  const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution:'&copy; OpenStreetMap contributors', maxZoom:19
+  });
+
+  L.control.layers({
+    'Plan IGN': ignPlan,
+    'Photo aérienne IGN': ignSat,
+    'OpenStreetMap': osm
+  }).addTo(map);
+
+  L.control.scale({metric:true, imperial:false, position:'bottomleft'}).addTo(map);
+}
+
+function pinClass(status){ return 'map-pin ' + status; }
+
+function buildIcon(status){
+  return L.divIcon({
+    html:`<div class="${pinClass(status)}"></div>`,
+    className:'', iconSize:[24,24], iconAnchor:[12,12]
+  });
+}
+
+function loadData(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(raw){ data = JSON.parse(raw); }
+  }catch(e){ console.log('Aucune donnée enregistrée pour le moment.'); }
+  loadCustomCities();
+  allCities().forEach(c=>{ if(!data[c.id]) data[c.id] = defaultRecord(); });
+  render();
+}
+
+function saveData(showConfirm){
+  try{
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    if(showConfirm) showToast('Enregistré ✓');
+  }catch(e){
+    console.error('Erreur de sauvegarde', e);
+    showToast('Erreur lors de la sauvegarde (mémoire du navigateur pleine ou bloquée)');
+  }
+}
+
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 2200);
+}
+
+function render(){ renderMarkers(); renderStats(); renderList(); }
+
+function renderMarkers(){
+  Object.values(markers).forEach(m=> map.removeLayer(m));
+  markers = {};
+  allCities().forEach(c=>{
+    const rec = data[c.id];
+    const marker = L.marker([c.lat, c.lng], {icon: buildIcon(rec.status)});
+    marker.bindTooltip(c.name, {permanent:true, direction:'right', offset:[10,0], className:'pin-tooltip'});
+    marker.on('click', ()=> openDrawer(c.id));
+    marker.addTo(map);
+    markers[c.id] = marker;
+  });
+}
+
+function renderStats(){
+  const counts = {actif:0, prospect:0, strategique:0, libre:0};
+  allCities().forEach(c=>{ counts[data[c.id].status]++; });
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="stat-card actif"><div class="num">${counts.actif}</div><div class="lbl">Actifs</div></div>
+    <div class="stat-card prospect"><div class="num">${counts.prospect}</div><div class="lbl">Prospects</div></div>
+    <div class="stat-card strategique"><div class="num">${counts.strategique}</div><div class="lbl">Stratégiques</div></div>
+    <div class="stat-card libre"><div class="num">${counts.libre}</div><div class="lbl">Libres</div></div>
+  `;
+}
+
+function renderList(filter){
+  const list = document.getElementById('cityList');
+  list.innerHTML = '';
+  const term = (filter||'').trim().toLowerCase();
+  const sorted = [...allCities()].sort((a,b)=>a.name.localeCompare(b.name,'fr'));
+  sorted.forEach(c=>{
+    const rec = data[c.id];
+    const matches = !term || c.name.toLowerCase().includes(term) || (rec.mandataire||'').toLowerCase().includes(term);
+    if(!matches) return;
+    const row = document.createElement('div');
+    row.className = 'city-row';
+    row.innerHTML = `
+      <span class="dot ${rec.status}"></span>
+      <span class="names">
+        <div class="cname">${c.name}</div>
+        <div class="mname">${rec.mandataire ? rec.mandataire : '— ' + STATUS_META[rec.status].label.toLowerCase() + ' —'}</div>
+      </span>
+      <span class="chev">›</span>
+    `;
+    row.addEventListener('click', ()=>{ map.flyTo([c.lat, c.lng], 12, {duration:0.6}); openDrawer(c.id); });
+    list.appendChild(row);
+  });
+}
+
+function applySearch(term){
+  const t = term.trim().toLowerCase();
+  allCities().forEach(c=>{
+    const rec = data[c.id];
+    const matches = !t || c.name.toLowerCase().includes(t) || (rec.mandataire||'').toLowerCase().includes(t);
+    const el = markers[c.id].getElement();
+    if(el) el.style.opacity = (t.length>0 && !matches) ? 0.2 : 1;
+  });
+  renderList(term);
+}
+
+document.getElementById('searchInput').addEventListener('input', (e)=> applySearch(e.target.value));
+
+function openDrawer(cityId){
+  currentCityId = cityId;
+  const c = allCities().find(x=>x.id===cityId);
+  const rec = data[cityId];
+  document.getElementById('drawerCityName').textContent = c.name;
+  document.getElementById('fMandataire').value = rec.mandataire || '';
+  document.getElementById('fTelephone').value = rec.telephone || '';
+  document.getElementById('fEmail').value = rec.email || '';
+  document.getElementById('fReseau').value = rec.reseau || '';
+  document.getElementById('fContact').value = rec.dernierContact || '';
+  document.getElementById('fComment').value = rec.commentaire || '';
+  document.querySelectorAll('.status-pill').forEach(p=>{
+    const isActive = p.getAttribute('data-status') === rec.status;
+    p.classList.toggle('active', isActive);
+    p.querySelector('input').checked = isActive;
+  });
+  document.getElementById('btnRemoveCity').style.display = c.custom ? 'flex' : 'none';
+  document.getElementById('drawer').classList.add('open');
+  document.getElementById('overlay').classList.add('open');
+}
+function closeDrawer(){
+  document.getElementById('drawer').classList.remove('open');
+  document.getElementById('overlay').classList.remove('open');
+  currentCityId = null;
+}
+document.getElementById('closeDrawer').addEventListener('click', closeDrawer);
+document.getElementById('overlay').addEventListener('click', closeDrawer);
+
+document.querySelectorAll('.status-pill').forEach(p=>{
+  p.addEventListener('click', ()=>{
+    document.querySelectorAll('.status-pill').forEach(x=>x.classList.remove('active'));
+    p.classList.add('active');
+    p.querySelector('input').checked = true;
+  });
+});
+
+document.getElementById('btnSaveCity').addEventListener('click', async ()=>{
+  if(!currentCityId) return;
+  const statusEl = document.querySelector('.status-pill.active');
+  data[currentCityId] = {
+    status: statusEl ? statusEl.getAttribute('data-status') : 'libre',
+    mandataire: document.getElementById('fMandataire').value.trim(),
+    telephone: document.getElementById('fTelephone').value.trim(),
+    email: document.getElementById('fEmail').value.trim(),
+    reseau: document.getElementById('fReseau').value.trim(),
+    dernierContact: document.getElementById('fContact').value,
+    commentaire: document.getElementById('fComment').value.trim(),
+  };
+  await saveData(true);
+  render();
+  closeDrawer();
+});
+
+document.getElementById('btnDeleteCity').addEventListener('click', async ()=>{
+  if(!currentCityId) return;
+  if(!confirm('Effacer la fiche de cette ville ?')) return;
+  data[currentCityId] = defaultRecord();
+  await saveData(true);
+  render();
+  closeDrawer();
+});
+
+document.getElementById('btnRemoveCity').addEventListener('click', ()=>{
+  if(!currentCityId) return;
+  const c = allCities().find(x=>x.id===currentCityId);
+  if(!c || !c.custom) return;
+  if(!confirm(`Supprimer définitivement « ${c.name} » de la carte ?`)) return;
+  customCities = customCities.filter(x=>x.id!==currentCityId);
+  delete data[currentCityId];
+  saveCustomCities();
+  saveData(true);
+  render();
+  closeDrawer();
+});
+
+// Ajout d'une nouvelle ville
+document.getElementById('btnAddCity').addEventListener('click', ()=>{
+  document.getElementById('newCityName').value = '';
+  document.getElementById('addCityOverlay').classList.add('open');
+  setTimeout(()=> document.getElementById('newCityName').focus(), 50);
+});
+document.getElementById('cancelAddCity').addEventListener('click', ()=>{
+  document.getElementById('addCityOverlay').classList.remove('open');
+});
+document.getElementById('newCityName').addEventListener('keydown', (e)=>{
+  if(e.key === 'Enter') document.getElementById('confirmAddCity').click();
+});
+document.getElementById('confirmAddCity').addEventListener('click', ()=>{
+  const name = document.getElementById('newCityName').value.trim();
+  if(!name){ showToast('Indiquez un nom de ville'); return; }
+  pendingCityName = name;
+  document.getElementById('addCityOverlay').classList.remove('open');
+  document.getElementById('map').classList.add('placing');
+  const banner = document.getElementById('placementBanner');
+  banner.textContent = `Cliquez sur la carte pour positionner « ${name} » (Échap pour annuler)`;
+  banner.classList.add('show');
+  map.once('click', onMapPlacementClick);
+});
+
+function onMapPlacementClick(e){
+  const name = pendingCityName;
+  pendingCityName = null;
+  document.getElementById('map').classList.remove('placing');
+  document.getElementById('placementBanner').classList.remove('show');
+  let id = slugify(name);
+  if(allCities().some(c=>c.id===id)) id = id + '-' + Date.now().toString().slice(-5);
+  const city = {id, name, lat:e.latlng.lat, lng:e.latlng.lng, custom:true};
+  customCities.push(city);
+  data[id] = defaultRecord();
+  saveCustomCities();
+  saveData(false);
+  render();
+  map.flyTo([city.lat, city.lng], 12, {duration:0.5});
+  openDrawer(id);
+  showToast('Ville ajoutée ✓');
+}
+
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'Escape' && pendingCityName){
+    pendingCityName = null;
+    map.off('click', onMapPlacementClick);
+    document.getElementById('map').classList.remove('placing');
+    document.getElementById('placementBanner').classList.remove('show');
+  }
+});
+
+document.getElementById('btnExportJson').addEventListener('click', ()=>{
+  const payload = allCities().map(c=>({ville:c.name, lat:c.lat, lng:c.lng, ...data[c.id]}));
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+  downloadBlob(blob, 'banquiers-jean-finance.json');
+});
+
+document.getElementById('btnExportCsv').addEventListener('click', ()=>{
+  const headers = ['Ville','Statut','Mandataire','Telephone','Email','Reseau','DernierContact','Commentaire'];
+  const esc = (v)=> `"${String(v||'').replace(/"/g,'""')}"`;
+  const rows = allCities().map(c=>{
+    const r = data[c.id];
+    return [c.name, STATUS_META[r.status].short, r.mandataire, r.telephone, r.email, r.reseau, r.dernierContact, r.commentaire].map(esc).join(';');
+  });
+  const csv = '\uFEFF' + headers.join(';') + '\n' + rows.join('\n');
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
+  downloadBlob(blob, 'banquiers-jean-finance.csv');
+});
+
+function downloadBlob(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+document.getElementById('btnImport').addEventListener('click', ()=> document.getElementById('fileInput').click());
+document.getElementById('fileInput').addEventListener('change', (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = async (evt)=>{
+    try{
+      const imported = JSON.parse(evt.target.result);
+      imported.forEach(item=>{
+        let city = allCities().find(c=> c.name.toLowerCase() === (item.ville||'').toLowerCase());
+        if(!city && item.ville && typeof item.lat === 'number' && typeof item.lng === 'number'){
+          let id = slugify(item.ville);
+          if(allCities().some(c=>c.id===id)) id = id + '-' + Date.now().toString().slice(-5);
+          city = {id, name:item.ville, lat:item.lat, lng:item.lng, custom:true};
+          customCities.push(city);
+        }
+        if(city){
+          data[city.id] = {
+            status: item.status || 'libre',
+            mandataire: item.mandataire || '',
+            telephone: item.telephone || '',
+            email: item.email || '',
+            reseau: item.reseau || '',
+            dernierContact: item.dernierContact || '',
+            commentaire: item.commentaire || '',
+          };
+        }
+      });
+      saveCustomCities();
+      await saveData(true);
+      render();
+      showToast('Import réussi ✓');
+    }catch(err){ showToast('Fichier invalide'); }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+});
+
+document.getElementById('btnPrint').addEventListener('click', ()=> window.print());
+
+document.getElementById('btnReset').addEventListener('click', async ()=>{
+  if(!confirm('Réinitialiser toutes les fiches ? Les villes que vous avez ajoutées seront aussi supprimées. Cette action est irréversible.')) return;
+  customCities = [];
+  saveCustomCities();
+  data = {};
+  CITIES.forEach(c=> data[c.id] = defaultRecord());
+  await saveData(true);
+  render();
+});
+
+initMap();
+loadData();
+</script>
+</body>
+</html>
